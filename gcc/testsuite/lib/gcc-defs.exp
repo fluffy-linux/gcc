@@ -167,7 +167,8 @@ if { [info procs runtest_file_p] == "" } then {
     }
 }
 
-if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
+if { ([info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
+      || [info exists env(GCC_TEST_PARTITION)]) \
      && [info procs runtest_file_p] != [list] \
      && [info procs gcc_parallelize_saved_runtest_file_p] == [list] } then {
     global gcc_runtest_parallelize_counter
@@ -176,6 +177,8 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
     global gcc_runtest_parallelize_enable
     global gcc_runtest_parallelize_dir
     global gcc_runtest_parallelize_last
+    global gcc_runtest_partition_index
+    global gcc_runtest_partition_count
 
     # GCC testsuite is parallelised by starting N runtest processes -- each
     # with its own test directory.  These N runtest processes ALL go through
@@ -196,9 +199,18 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
     # test batch.  This means that batch allocation between testsuite runs
     # is very likely to change.
     #
+    # The batches can also be split statically, for example between
+    # machines: with GCC_TEST_PARTITION=K/N in the environment, where
+    # 1 <= K <= N, a runtest process runs only the K-th, (K+N)-th,
+    # (K+2N)-th ... batches, that is batch B (counting from 0) when
+    # B mod N = K - 1.  As every runtest process numbers the batches the
+    # same way, the N partitions are disjoint and together run every test.
+    # This works with or without GCC_RUNTEST_PARALLELIZE_DIR: with it, the
+    # runtest processes of a partition race for its batches as above.
+    #
     # To confirm or deny suspicion that tests are skipped or executed
     # multiple times due to runtest processes enumerating tests differently ...
-    # 1. Uncomment the three below "verbose -log gcc_parallel_test_run_p ..."
+    # 1. Uncomment the two below "verbose -log gcc_parallel_test_run_p ..."
     #    debug print-outs.
     # 2. Run the testsuite with "-v" added to RUNTESTFLAGS
     # 3. Extract debug print-outs with something like:
@@ -217,6 +229,17 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
     set gcc_runtest_parallelize_enable 1
     set gcc_runtest_parallelize_dir [getenv GCC_RUNTEST_PARALLELIZE_DIR]
     set gcc_runtest_parallelize_last 0
+    set gcc_runtest_partition_index 0
+    set gcc_runtest_partition_count 1
+    if { [info exists env(GCC_TEST_PARTITION)] } {
+	if { ![regexp {^([1-9][0-9]*)/([1-9][0-9]*)$} $env(GCC_TEST_PARTITION) \
+		   -> gcc_runtest_partition_index gcc_runtest_partition_count]
+	     || $gcc_runtest_partition_index > $gcc_runtest_partition_count } {
+	    error "GCC_TEST_PARTITION is \"$env(GCC_TEST_PARTITION)\",\
+		   not K/N with 1 <= K <= N"
+	}
+	incr gcc_runtest_partition_index -1
+    }
 
     proc gcc_parallel_test_run_p { testcase } {
 	global gcc_runtest_parallelize_counter
@@ -225,6 +248,8 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
 	global gcc_runtest_parallelize_enable
 	global gcc_runtest_parallelize_dir
 	global gcc_runtest_parallelize_last
+	global gcc_runtest_partition_index
+	global gcc_runtest_partition_count
 
 	if { $gcc_runtest_parallelize_enable == 0 } {
 	    return 1
@@ -240,19 +265,24 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
 	    return $gcc_runtest_parallelize_last
 	}
 
-	set path $gcc_runtest_parallelize_dir/$gcc_runtest_parallelize_counter
-
-	if {![catch {open $path {RDWR CREAT EXCL} 0600} fd]} {
-	    close $fd
-	    set gcc_runtest_parallelize_last 1
-	    #verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 1"
-	    incr gcc_runtest_parallelize_counter
-	    return 1
-	}
-	set gcc_runtest_parallelize_last 0
-	#verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 0"
+	set batch $gcc_runtest_parallelize_counter
 	incr gcc_runtest_parallelize_counter
-	return 0
+
+	# Run the batch if it is in this partition and, when runtest
+	# processes race for batches, this one claims it first.
+	set run [expr {$batch % $gcc_runtest_partition_count \
+		       == $gcc_runtest_partition_index}]
+	if { $run && $gcc_runtest_parallelize_dir != "" } {
+	    set path $gcc_runtest_parallelize_dir/$batch
+	    if {[catch {open $path {RDWR CREAT EXCL} 0600} fd]} {
+		set run 0
+	    } else {
+		close $fd
+	    }
+	}
+	set gcc_runtest_parallelize_last $run
+	#verbose -log "gcc_parallel_test_run_p $testcase $batch $run"
+	return $run
     }
 
     proc gcc_parallel_test_enable { val } {
