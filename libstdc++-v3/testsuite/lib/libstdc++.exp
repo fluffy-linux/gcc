@@ -1652,7 +1652,12 @@ proc check_effective_target_tzdb { } {
 
 set additional_prunes ""
 
-if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
+# As in gcc's gcc-defs.exp: with GCC_RUNTEST_PARALLELIZE_DIR, runtest
+# processes race for batches of ten tests; with GCC_TEST_PARTITION=K/N,
+# 1 <= K <= N, a runtest process runs only batch B (counting from 0)
+# when B mod N = K - 1, so N partitions split the tests between them.
+if { ([info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
+      || [info exists env(GCC_TEST_PARTITION)]) \
      && [info procs runtest_file_p] != [list] \
      && [info procs gcc_parallelize_saved_runtest_file_p] == [list] } then {
     global gcc_runtest_parallelize_counter
@@ -1660,12 +1665,25 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
     global gcc_runtest_parallelize_enable
     global gcc_runtest_parallelize_dir
     global gcc_runtest_parallelize_last
+    global gcc_runtest_partition_index
+    global gcc_runtest_partition_count
 
     set gcc_runtest_parallelize_counter 0
     set gcc_runtest_parallelize_counter_minor 0
     set gcc_runtest_parallelize_enable 1
     set gcc_runtest_parallelize_dir [getenv GCC_RUNTEST_PARALLELIZE_DIR]
     set gcc_runtest_parallelize_last 0
+    set gcc_runtest_partition_index 0
+    set gcc_runtest_partition_count 1
+    if { [info exists env(GCC_TEST_PARTITION)] } {
+	if { ![regexp {^([1-9][0-9]*)/([1-9][0-9]*)$} $env(GCC_TEST_PARTITION) \
+		   -> gcc_runtest_partition_index gcc_runtest_partition_count]
+	     || $gcc_runtest_partition_index > $gcc_runtest_partition_count } {
+	    error "GCC_TEST_PARTITION is \"$env(GCC_TEST_PARTITION)\",\
+		   not K/N with 1 <= K <= N"
+	}
+	incr gcc_runtest_partition_index -1
+    }
 
     proc gcc_parallel_test_run_p { testcase } {
 	global gcc_runtest_parallelize_counter
@@ -1673,6 +1691,8 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
 	global gcc_runtest_parallelize_enable
 	global gcc_runtest_parallelize_dir
 	global gcc_runtest_parallelize_last
+	global gcc_runtest_partition_index
+	global gcc_runtest_partition_count
 
 	if { $gcc_runtest_parallelize_enable == 0 } {
 	    return 1
@@ -1688,19 +1708,24 @@ if { [info exists env(GCC_RUNTEST_PARALLELIZE_DIR)] \
 	    return $gcc_runtest_parallelize_last
 	}
 
-	set path $gcc_runtest_parallelize_dir/$gcc_runtest_parallelize_counter
-
-	if {![catch {open $path {RDWR CREAT EXCL} 0600} fd]} {
-	    close $fd
-	    set gcc_runtest_parallelize_last 1
-	    #verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 1"
-	    incr gcc_runtest_parallelize_counter
-	    return 1
-	}
-	set gcc_runtest_parallelize_last 0
-	#verbose -log "gcc_parallel_test_run_p $testcase $gcc_runtest_parallelize_counter 0"
+	set batch $gcc_runtest_parallelize_counter
 	incr gcc_runtest_parallelize_counter
-	return 0
+
+	# Run the batch if it is in this partition and, when runtest
+	# processes race for batches, this one claims it first.
+	set run [expr {$batch % $gcc_runtest_partition_count \
+		       == $gcc_runtest_partition_index}]
+	if { $run && $gcc_runtest_parallelize_dir != "" } {
+	    set path $gcc_runtest_parallelize_dir/$batch
+	    if {[catch {open $path {RDWR CREAT EXCL} 0600} fd]} {
+		set run 0
+	    } else {
+		close $fd
+	    }
+	}
+	set gcc_runtest_parallelize_last $run
+	#verbose -log "gcc_parallel_test_run_p $testcase $batch $run"
+	return $run
     }
 
     proc gcc_parallel_test_enable { val } {
