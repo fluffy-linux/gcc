@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -fno-shrink-wrap" } */
+/* { dg-options "-O2 -fno-shrink-wrap -fno-stack-protector" } */
 
 typedef struct { int arr[16]; } S;
 
@@ -13,3 +13,4 @@ void f(int x)
 }
 
 /* { dg-final { scan-assembler-not "\[ \t\]?str\[ \t\]x" } } */
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

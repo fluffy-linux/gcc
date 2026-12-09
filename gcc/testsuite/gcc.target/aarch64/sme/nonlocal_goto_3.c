@@ -1,4 +1,4 @@
-/* { dg-options "-O2 -fno-schedule-insns -fno-schedule-insns2" } */
+/* { dg-options "-O2 -fno-schedule-insns -fno-schedule-insns2 -fno-stack-protector" } */
 /* { dg-final { check-function-bodies "**" "" } } */
 
 void run(void (*)());
@@ -44,3 +44,4 @@ failure:
 // { dg-final { scan-assembler {\tstp\td10, d11,} } }
 // { dg-final { scan-assembler {\tstp\td12, d13,} } }
 // { dg-final { scan-assembler {\tstp\td14, d15,} } }
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

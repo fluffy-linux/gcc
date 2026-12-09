@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -march=armv8-a -save-temps" } */
+/* { dg-options "-O2 -march=armv8-a -save-temps -fno-stack-protector" } */
 /* { dg-final { check-function-bodies "**" "" } } */
 
 #include <arm_acle.h>
@@ -184,3 +184,4 @@ testFun11 ()
 
   __atomic_store_with_stshh (ptr11, 0, __ATOMIC_RELAXED, 1);
 }
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -fno-schedule-insns -fno-schedule-insns2" } */
+/* { dg-options "-O2 -fno-schedule-insns -fno-schedule-insns2 -fno-stack-protector" } */
 /* { dg-final { check-function-bodies "**" "" } } */
 
 
@@ -34,3 +34,4 @@ void move64 (char *a, char *b)
     __builtin_memcpy (temp, a, 64);
     __builtin_memcpy (b, temp, 64);
 }
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

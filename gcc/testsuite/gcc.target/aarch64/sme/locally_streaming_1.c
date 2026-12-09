@@ -1,4 +1,4 @@
-// { dg-options "-O -fomit-frame-pointer -fno-stack-clash-protection" }
+// { dg-options "-O -fomit-frame-pointer -fno-stack-clash-protection -fno-stack-protector" }
 // { dg-final { check-function-bodies "**" "" } }
 
 #pragma GCC target "+sve"
@@ -466,3 +466,4 @@ n_ls_v33 ()
   TEST (v31);
   TEST (v32);
 }
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

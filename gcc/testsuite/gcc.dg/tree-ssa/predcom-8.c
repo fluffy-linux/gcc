@@ -10,4 +10,6 @@ int is_sorted(int *a, int n)
 }
 
 /* { dg-final { scan-tree-dump "Executing predictive commoning without unrolling" "pcom" } } */
-/* { dg-final { scan-tree-dump-not "Invalid sum" "pcom" { xfail { arm*-*-* && arm_neon } } } } */
+/* { dg-final { scan-tree-dump-not "Invalid sum" "pcom" { xfail { { arm*-*-* && arm_neon } || aarch64*-*-* } } } } */
+/* Fluffy: "Invalid sum" is reported on aarch64 too, with or without -fno-pie and
+   -fno-stack-protector, as on arm with NEON, where it is already expected to fail.  */

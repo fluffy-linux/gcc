@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O2 -mstrict-align" } */
+/* { dg-options "-O2 -mstrict-align -fno-stack-protector" } */
 
 struct s { char x[255]; };
 void foo (struct s *);
@@ -25,4 +25,4 @@ void bar (void) { struct s s1 = {}; foo (&s1); }
 
 /* Also one store pair for the frame-pointer and the LR. */
 /* { dg-final { scan-assembler-times "stp\tx" 1 } } */
-
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */
