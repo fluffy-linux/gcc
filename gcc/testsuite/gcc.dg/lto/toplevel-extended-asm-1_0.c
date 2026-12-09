@@ -1,5 +1,5 @@
 /* { dg-lto-do link } */
-/* { dg-lto-options {{-O2 -flto -flto-partition=1to1} } } */
+/* { dg-lto-options {{-O2 -flto -flto-partition=1to1 -fno-pie} } } */
 
 void asm_fn();
 void asm_fn_used();
@@ -32,5 +32,6 @@ int main() {
   call_privatized_fn ();
 }
 /* Fluffy: gcc is configured with --enable-default-pie; the toplevel asm uses
-   absolute relocations, which need a non-PIE link.  */
+   absolute relocations, which need non-PIC code (aarch64: "impossible
+   constraint in 'asm'" otherwise, -fno-pie above) and a non-PIE link.  */
 /* { dg-extra-ld-options "-no-pie" } */

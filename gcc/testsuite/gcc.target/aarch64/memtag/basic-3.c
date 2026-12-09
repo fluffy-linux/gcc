@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-additional-options "-O2" } */
+/* { dg-additional-options "-O2 -fno-stack-protector" } */
 
 int use (int *x);
 
@@ -26,3 +26,4 @@ void foo (int n)
 /* { dg-final { scan-assembler-times {\tstg\t...?, \[sp, 64\]\n} 2 } } */
 /* { dg-final { scan-assembler-times {\tstp\tx19, x20, \[sp, 16\]\n} 1 } } */
 /* { dg-final { scan-assembler-times {\tstp\tx29, x30, \[sp, -80]!\n} 1 } } */
+/* Fluffy: gcc is configured with --enable-default-ssp; the expected code is the unprotected one.  */

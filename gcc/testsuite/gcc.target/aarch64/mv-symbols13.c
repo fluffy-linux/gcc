@@ -1,5 +1,5 @@
 /* { dg-do compile } */
-/* { dg-options "-O0" } */
+/* { dg-options "-O0 -fno-pie" } */
 
 __attribute__ ((target_version ("default"))) int
 foo ();
@@ -25,4 +25,4 @@ foo () { return 3; }
 
 /* { dg-final { scan-assembler-times "\n\t\.type\tfoo, %gnu_indirect_function\n" 0 } } */
 /* { dg-final { scan-assembler-times "\n\t\.set\tfoo,foo\.resolver\n" 0 } } */
-
+/* Fluffy: gcc is configured with --enable-default-pie; the expected code is the non-PIE one.  */
