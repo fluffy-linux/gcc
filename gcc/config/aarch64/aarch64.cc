@@ -7133,6 +7133,8 @@ aarch64_function_ok_for_sibcall (tree, tree exp)
     return false;
 
   tree fntype = TREE_TYPE (TREE_TYPE (CALL_EXPR_FN (exp)));
+  if (stdarg_p (fntype))
+    return false;
   if (aarch64_fntype_pstate_sm (fntype) & ~aarch64_cfun_incoming_pstate_sm ())
     return false;
   for (auto state : { "za", "zt0" })
@@ -7148,6 +7150,47 @@ aarch64_function_ok_for_sibcall (tree, tree exp)
     return false;
 
   return true;
+}
+
+/* Fluffy: true if TYPE is a structure, union, array or complex number that
+   WebAssembly's C ABI passes by its address, and returns in memory: all but
+   those around a single scalar, which are like the scalar.  */
+
+static bool
+aarch64_wasm_in_memory_p (const_tree type)
+{
+  if (TREE_CODE (type) == COMPLEX_TYPE)
+    return true;
+  if (!AGGREGATE_TYPE_P (type))
+    return false;
+  HOST_WIDE_INT size = int_size_in_bytes (type);
+  if (size < 0)
+    return true;
+  if (size == 0)
+    return false;
+  const_tree t = type;
+  while (AGGREGATE_TYPE_P (t))
+    {
+      const_tree inner = NULL_TREE;
+      if (TREE_CODE (t) == ARRAY_TYPE)
+	inner = TREE_TYPE (t);
+      else
+	for (tree f = TYPE_FIELDS (t); f; f = DECL_CHAIN (f))
+	  if (TREE_CODE (f) == FIELD_DECL
+	      && !(DECL_SIZE (f) && integer_zerop (DECL_SIZE (f)))
+	      && !(AGGREGATE_TYPE_P (TREE_TYPE (f))
+		   && is_empty_type (TREE_TYPE (f))))
+	    {
+	      if (inner || DECL_BIT_FIELD (f))
+		return true;
+	      inner = TREE_TYPE (f);
+	    }
+      if (!inner)
+	/* Empty (in C++ of one byte).  */
+	return size > 16;
+      t = inner;
+    }
+  return TREE_CODE (t) == COMPLEX_TYPE || int_size_in_bytes (t) != size;
 }
 
 /* Subroutine of aarch64_pass_by_reference for arguments that are not
@@ -7175,6 +7218,9 @@ aarch64_pass_by_reference_1 (CUMULATIVE_ARGS *pcum,
 
   /* Variable sized arguments are always returned by reference.  */
   if (size < 0)
+    return true;
+
+  if (arg.type && aarch64_wasm_in_memory_p (arg.type))
     return true;
 
   /* Can this be a candidate to be passed in fp/simd register(s)?  */
@@ -7388,6 +7434,10 @@ aarch64_return_in_memory_1 (const_tree type)
   HOST_WIDE_INT size;
   machine_mode ag_mode;
   int count;
+
+  /* Fluffy: a function gives one number.  */
+  if (aarch64_wasm_in_memory_p (type) || int_size_in_bytes (type) > 8)
+    return true;
 
   if (!AGGREGATE_TYPE_P (type)
       && TREE_CODE (type) != BITINT_TYPE
@@ -7846,7 +7896,7 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 		    || (vec_flags & VEC_PARTIAL)));
 
   size = aarch64_arg_size (arg);
-  allocate_ncrn = (type) ? !(FLOAT_TYPE_P (type)) : !FLOAT_MODE_P (mode);
+  allocate_ncrn = true;
   allocate_nvrn = aarch64_vfp_is_call_candidate (pcum_v,
 						 mode,
 						 type,
@@ -7922,6 +7972,11 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
   ncrn = pcum->aapcs_ncrn;
   nregs = size / UNITS_PER_WORD;
 
+  /* Fluffy: variable arguments lie on the stack, and the number after the
+     last named one is their address (aarch64_expand_call).  */
+  if (pcum->wasm_variadic && !arg.named)
+    goto on_stack_unnamed;
+
   /* C6 - C9.  though the sign and zero extension semantics are
      handled elsewhere.  This is the case where the argument fits
      entirely general registers.  */
@@ -7954,7 +8009,8 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 	     comparison is there because for > 16 * BITS_PER_UNIT
 	     alignment nregs should be > 2 and therefore it should be
 	     passed by reference rather than value.  */
-	  if (alignment == 16 * BITS_PER_UNIT)
+	  /* (Fluffy: not so in WebAssembly.)  */
+	  if (0 && alignment == 16 * BITS_PER_UNIT)
 	    {
 	      if (warn_pcs_change_le_gcc14
 		  && abi_break_gcc_9)
@@ -8011,6 +8067,10 @@ aarch64_layout_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
 
   /* C.11  */
   pcum->aapcs_nextncrn = num_pcs_arg_regs (pcum->pcs_variant);
+  goto on_stack;
+
+on_stack_unnamed:
+  pcum->aapcs_nextncrn = ncrn;
 
   /* The argument is passed on stack; record the needed number of words for
      this argument and align the total size if necessary.  */
@@ -8099,10 +8159,15 @@ aarch64_function_arg (cumulative_args_t pcum_v, const function_arg_info &arg)
       rtx sme_mode_switch_args = aarch64_finish_sme_mode_switch_args (pcum);
       rtx shared_za_flags = gen_int_mode (pcum->shared_za_flags, SImode);
       rtx shared_zt0_flags = gen_int_mode (pcum->shared_zt0_flags, SImode);
-      return gen_rtx_PARALLEL (VOIDmode, gen_rtvec (4, abi_cookie,
-						    sme_mode_switch_args,
-						    shared_za_flags,
-						    shared_zt0_flags));
+      return gen_rtx_PARALLEL (VOIDmode,
+			       gen_rtvec (5, abi_cookie,
+					  sme_mode_switch_args,
+					  shared_za_flags,
+					  shared_zt0_flags,
+					  GEN_INT (pcum->wasm_variadic
+						   ? pcum->aapcs_ncrn
+						   : pcum->wasm_many
+						   ? -2 : -1)));
     }
 
   aarch64_layout_arg (pcum_v, arg);
@@ -8123,6 +8188,21 @@ aarch64_init_cumulative_args (CUMULATIVE_ARGS *pcum,
   pcum->aapcs_nextncrn = 0;
   pcum->aapcs_nextnvrn = 0;
   pcum->aapcs_nextnprn = 0;
+  pcum->wasm_variadic = fntype && stdarg_p (fntype);
+  /* Fluffy: how many numbers does it take?  */
+  int numbers = 0;
+  if (fntype && prototype_p (fntype))
+    {
+      function_args_iterator iter;
+      tree t;
+      numbers = aggregate_value_p (TREE_TYPE (fntype), fntype) ? 1 : 0;
+      FOREACH_FUNCTION_ARGS (fntype, t, iter)
+	if (!VOID_TYPE_P (t))
+	  numbers += (!aarch64_wasm_in_memory_p (t)
+		      && int_size_in_bytes (t) > 8
+		      && int_size_in_bytes (t) <= 16) ? 2 : 1;
+    }
+  pcum->wasm_many = numbers > 16;
   if (fntype)
     {
       pcum->pcs_variant = (arm_pcs) fntype_abi (fntype).id ();
@@ -12238,12 +12318,19 @@ aarch64_expand_call (rtx result, rtx mem, rtx cookie, bool sibcall)
   rtx sme_mode_switch_args = const0_rtx;
   unsigned int shared_za_flags = 0;
   unsigned int shared_zt0_flags = 0;
+  int wasm_va = -1;
   if (GET_CODE (cookie) == PARALLEL)
     {
       callee_abi = XVECEXP (cookie, 0, 0);
       sme_mode_switch_args = XVECEXP (cookie, 0, 1);
       shared_za_flags = INTVAL (XVECEXP (cookie, 0, 2));
       shared_zt0_flags = INTVAL (XVECEXP (cookie, 0, 3));
+      wasm_va = INTVAL (XVECEXP (cookie, 0, 4));
+    }
+  if (wasm_va == NUM_ARG_REGS)
+    {
+      sorry ("variable arguments after more than seven named ones");
+      wasm_va = -1;
     }
 
   gcc_assert (CONST_INT_P (callee_abi));
@@ -12333,7 +12420,23 @@ aarch64_expand_call (rtx result, rtx mem, rtx cookie, bool sibcall)
   vec = gen_rtvec (3, call, callee_abi, tmp);
   call = gen_rtx_PARALLEL (VOIDmode, vec);
 
+  if (wasm_va >= 0)
+    emit_move_insn (gen_rtx_REG (Pmode, R0_REGNUM + wasm_va),
+		    stack_pointer_rtx);
+  /* Of more than sixteen numbers WebAssembly has the address of the last ones
+     as the sixteenth.  They lie on the stack just so; who makes the call
+     there (a64run) has to know that it is such a one.  */
+  if (wasm_va == -2)
+    emit_move_insn (gen_rtx_REG (DImode, R9_REGNUM),
+		    gen_int_mode (HOST_WIDE_INT_UC (0xa640c0de00000010),
+				  DImode));
   auto call_insn = aarch64_emit_call_insn (call);
+  if (wasm_va == -2)
+    use_reg (&CALL_INSN_FUNCTION_USAGE (call_insn),
+	     gen_rtx_REG (DImode, R9_REGNUM));
+  if (wasm_va >= 0)
+    use_reg (&CALL_INSN_FUNCTION_USAGE (call_insn),
+	     gen_rtx_REG (Pmode, R0_REGNUM + wasm_va));
 
   /* Check whether the call requires a change to PSTATE.SM.  We can't
      emit the instructions to change PSTATE.SM yet, since they involve
@@ -22395,6 +22498,10 @@ aarch64_build_builtin_va_list (void)
   if (TARGET_AARCH64_MS_ABI)
     return aarch64_ms_variadic_abi_build_builtin_va_list ();
 
+  /* Fluffy: as in WebAssembly, the address of the next one.  */
+  if (1)
+    return ptr_type_node;
+
   tree va_list_name;
   tree f_stack, f_grtop, f_vrtop, f_groff, f_vroff;
 
@@ -22480,6 +22587,8 @@ aarch64_expand_builtin_va_start (tree valist, rtx nextarg)
 {
   if (TARGET_AARCH64_MS_ABI)
     return aarch64_ms_variadic_abi_expand_builtin_va_start (valist, nextarg);
+  if (1)
+    return std_expand_builtin_va_start (valist, cfun->machine->wasm_va);
 
   const CUMULATIVE_ARGS *cum;
   tree f_stack, f_grtop, f_vrtop, f_groff, f_vroff;
@@ -22876,6 +22985,16 @@ aarch64_setup_incoming_varargs (cumulative_args_t cum_v,
   local_cum = *cum;
   if (!TYPE_NO_NAMED_ARGS_STDARG_P (TREE_TYPE (current_function_decl)))
     aarch64_function_arg_advance (pack_cumulative_args(&local_cum), arg);
+
+  /* Fluffy: their address has come as an argument.  */
+  if (1)
+    {
+      if (!no_rtl && local_cum.aapcs_ncrn < NUM_ARG_REGS)
+	cfun->machine->wasm_va
+	  = copy_to_reg (gen_rtx_REG (Pmode,
+				      R0_REGNUM + local_cum.aapcs_ncrn));
+      return;
+    }
 
   /* Found out how many registers we need to save.
      Honor tree-stdvar analysis results.  */
@@ -23401,6 +23520,13 @@ aarch64_vfp_is_call_or_return_candidate (machine_mode mode,
 {
   if (is_ha != NULL) *is_ha = false;
 
+  /* Fluffy: arguments and results are what a WebAssembly function of the
+     same type takes and gives by the one type of all functions in the table:
+     numbers of 64 bits, one after the other.  Nothing travels in SIMD
+     registers.  */
+  if (!aarch64_sve_mode_p (mode))
+    return false;
+
   machine_mode new_mode = VOIDmode;
   bool composite_p = aarch64_composite_type_p (type, mode);
 
@@ -23480,7 +23606,8 @@ static rtx
 aarch64_struct_value_rtx (tree fndecl ATTRIBUTE_UNUSED,
 			  int incoming ATTRIBUTE_UNUSED)
 {
-  return gen_rtx_REG (Pmode, AARCH64_STRUCT_VALUE_REGNUM);
+  /* Fluffy: the address of the result is the first argument.  */
+  return NULL_RTX;
 }
 
 /* Implements target hook vector_mode_supported_p.  */
@@ -23770,6 +23897,7 @@ aarch64_mangle_type (const_tree type)
      The Windows Arm64 ABI uses just an address of the first variadic
      argument.  */
   if (!TARGET_AARCH64_MS_ABI
+      && va_list_type
       && lang_hooks.types_compatible_p (const_cast<tree> (type), va_list_type))
     return "St9__va_list";
 
@@ -33556,15 +33684,8 @@ aarch64_run_selftests (void)
 #define TARGET_EXPAND_BUILTIN_VA_START aarch64_expand_builtin_va_start
 
 #if TARGET_AARCH64_MS_ABI == 1
-#undef TARGET_ENUM_VA_LIST_P
-#define TARGET_ENUM_VA_LIST_P aarch64_ms_variadic_abi_enum_va_list
 
-#undef TARGET_FN_ABI_VA_LIST
-#define TARGET_FN_ABI_VA_LIST aarch64_ms_variadic_abi_fn_abi_va_list
 
-#undef TARGET_CANONICAL_VA_LIST_TYPE
-#define TARGET_CANONICAL_VA_LIST_TYPE \
-  aarch64_ms_variadic_abi_canonical_va_list_type
 
 #undef TARGET_ARG_PARTIAL_BYTES
 #define TARGET_ARG_PARTIAL_BYTES aarch64_arg_partial_bytes
@@ -33610,7 +33731,7 @@ aarch64_run_selftests (void)
 
 #if TARGET_AARCH64_MS_ABI == 0
 #undef TARGET_GIMPLIFY_VA_ARG_EXPR
-#define TARGET_GIMPLIFY_VA_ARG_EXPR aarch64_gimplify_va_arg_expr
+#define TARGET_GIMPLIFY_VA_ARG_EXPR std_gimplify_va_arg_expr
 #endif
 
 #undef  TARGET_INIT_BUILTINS

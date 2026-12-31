@@ -1013,7 +1013,7 @@ extern enum aarch64_cpu aarch64_tune;
 
 /* Fix for VFP */
 #define LIBCALL_VALUE(MODE)  \
-  gen_rtx_REG (MODE, FLOAT_MODE_P (MODE) ? V0_REGNUM : R0_REGNUM)
+  gen_rtx_REG (MODE, R0_REGNUM)
 
 #define DEFAULT_PCC_STRUCT_RETURN 0
 
@@ -1167,6 +1167,8 @@ struct seh_frame_state;
 typedef struct GTY (()) machine_function
 {
   struct aarch64_frame frame;
+  /* Fluffy: where the variable arguments are.  */
+  rtx wasm_va;
   /* One entry for each hard register.  */
   bool reg_is_wrapped_separately[LAST_SAVED_REGNUM + 1];
   /* One entry for each general purpose register.  */
@@ -1254,6 +1256,10 @@ typedef struct
 				   is NULL_RTX if this parameter goes on
 				   the stack.  */
   MACHMODE aapcs_vfp_rmode;
+  bool wasm_many;		/* Fluffy: it takes more than sixteen
+				   numbers.  */
+  bool wasm_variadic;		/* Fluffy: the function takes variable
+				   arguments.  */
   int aapcs_stack_words;	/* If the argument is passed on the stack, this
 				   is the number of words needed, after rounding
 				   up.  Only meaningful when
