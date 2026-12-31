@@ -22219,9 +22219,14 @@ aarch64_classify_symbol (rtx x, HOST_WIDE_INT offset)
 	case AARCH64_CMODEL_SMALL_SPIC:
 	case AARCH64_CMODEL_SMALL_PIC:
 	case AARCH64_CMODEL_SMALL:
+	  /* Fluffy: with flag_pic a function's address always comes from the
+	     GOT, a static function's too.  In the browser's world functions
+	     have a number that WebAssembly can call, and the loader writes it
+	     there.  (Calls go straight to the function, as ever.)  */
 	  if (!TARGET_PECOFF
 	      && (flag_pic || SYMBOL_REF_WEAK (x))
-	      && !aarch64_symbol_binds_local_p (x))
+	      && (!aarch64_symbol_binds_local_p (x)
+		  || (flag_pic && SYMBOL_REF_FUNCTION_P (x))))
 	    return aarch64_cmodel == AARCH64_CMODEL_SMALL_SPIC
 		    ? SYMBOL_SMALL_GOT_28K : SYMBOL_SMALL_GOT_4G;
 
