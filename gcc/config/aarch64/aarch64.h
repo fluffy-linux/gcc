@@ -133,7 +133,8 @@
 #define MALLOC_ABI_ALIGNMENT  128
 
 /* Defined by the ABI */
-#define WCHAR_TYPE "unsigned int"
+/* Fluffy: signed, as in WebAssembly, whose headers and libraries it uses.  */
+#define WCHAR_TYPE "int"
 #define WCHAR_TYPE_SIZE			32
 
 /* Using long long breaks -ansi and -std=c90, so these will need to be
@@ -1319,7 +1320,8 @@ typedef struct
 
 #define CASE_VECTOR_MODE Pmode
 
-#define DEFAULT_SIGNED_CHAR 0
+/* Fluffy: see WCHAR_TYPE.  */
+#define DEFAULT_SIGNED_CHAR 1
 
 /* An integer expression for the size in bits of the largest integer machine
    mode that should actually be used.  We allow pairs of registers.  */
