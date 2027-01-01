@@ -49,6 +49,7 @@ compilation is specified by a string called a "spec".  */
 #include "flags.h"
 #include "opts.h"
 #include "filenames.h"
+#include "fnmatch.h"
 #include "spellcheck.h"
 #include "opts-jobserver.h"
 #include "common/common-target.h"
@@ -4896,12 +4897,20 @@ process_command (unsigned int decoded_options_count,
 	      }
 	  globfree (&gbuf);
 	}
-      gcc_exec_prefix = get_relative_prefix (self,
-					     standard_bindir_prefix,
-					     standard_exec_prefix);
-      gcc_libexec_prefix = get_relative_prefix (self,
-					     standard_bindir_prefix,
-					     standard_libexec_prefix);
+      /* Fluffy: a compiler may be installed as several packages, with g++
+	 in another one than gcc, so a driver isn't relocated because it is
+	 not in standard_bindir_prefix: it is installed if it lies in any
+	 package's directory for programs.  */
+      if (fnmatch (concat (md_exec_prefix, "*", NULL), lrealpath (self),
+		   FNM_PATHNAME) != 0)
+	{
+	  gcc_exec_prefix = get_relative_prefix (self,
+						 standard_bindir_prefix,
+						 standard_exec_prefix);
+	  gcc_libexec_prefix = get_relative_prefix (self,
+						    standard_bindir_prefix,
+						    standard_libexec_prefix);
+	}
       if (gcc_exec_prefix)
 	xputenv (concat ("GCC_EXEC_PREFIX=", gcc_exec_prefix, NULL));
     }

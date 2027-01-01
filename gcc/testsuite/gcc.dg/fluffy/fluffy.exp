@@ -99,4 +99,22 @@ if ![gcc_parallel_test_run_p fluffy-driver-path] {
     fail "$testname ([lindex [split $out \n] 0])"
 }
 
+# A driver in any package's bin is where it was installed, and not a
+# relocated one: g++ may lie in another package than gcc.  (Relocated, it
+# would search gcc's own headers before libstdc++'s, and <stdatomic.h>
+# would be C's.)  bash gives it the name of such a driver; no package
+# needs to be there.
+set testname "fluffy driver in another package is not relocated"
+if ![gcc_parallel_test_run_p fluffy-driver-package] {
+    # Another runtest runs it.
+} elseif { [catch {exec env -u GCC_EXEC_PREFIX bash -c \
+		       {exec -a /sw/fluffy-test/bin/gcc "$0" -print-search-dirs} \
+		       $xgcc} out] } {
+    fail "$testname (exec: $out)"
+} elseif { [string first "/fluffy-test/" $out] == -1 } {
+    pass $testname
+} else {
+    fail "$testname ([lindex [split $out \n] 0])"
+}
+
 dg-finish
