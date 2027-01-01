@@ -1668,8 +1668,8 @@ static const char *gcc_libexec_prefix;
 #endif
 
 /* Fluffy: the directory of gcc's own package that standard_exec_prefix, a
-   pattern for every package's, finds among others.  Relocated with
-   gcc_exec_prefix.  */
+   pattern for every package's, finds among others.  For a relocated gcc
+   find_install_prefix's.  */
 static const char *gcc_install_prefix = STANDARD_INSTALL_PREFIX;
 
 /* These directories are locations set at configure-time based on the
@@ -4826,6 +4826,29 @@ single_input_file_index ()
   return ret;
 }
 
+/* Fluffy: where a gcc relocated to PREFIX, a pattern for every package beside
+   the driver's, has its own directory: in the first of them that has its
+   headers, whatever the package is called there.  PREFIX itself, if it is no
+   pattern or none has them.  (GLOB_PATHS would split it at ':'.)  */
+
+static const char *
+find_install_prefix (const char *prefix)
+{
+  const char *name = concat (spec_host_machine, dir_separator_str,
+			     spec_version, "/include/stddef.h", NULL);
+  glob_t gbuf;
+
+  if (strchr (prefix, '*') != NULL
+      && strchr (prefix, ':') == NULL
+      && glob (concat (prefix, name, NULL), GLOB_PATHS, NULL, &gbuf) == 0)
+    {
+      prefix = xstrndup (gbuf.gl_pathv[0],
+			 strlen (gbuf.gl_pathv[0]) - strlen (name));
+      globfree (&gbuf);
+    }
+  return prefix;
+}
+
 /* Create the vector `switches' and its contents.
    Store its length in `n_switches'.  */
 
@@ -4918,17 +4941,10 @@ process_command (unsigned int decoded_options_count,
 						    standard_libexec_prefix);
 	}
       if (gcc_exec_prefix)
-	{
-	  const char *install = get_relative_prefix (self, md_exec_prefix,
-						     gcc_install_prefix);
-	  gcc_install_prefix = install ? install : gcc_exec_prefix;
-	  xputenv (concat ("GCC_EXEC_PREFIX=", gcc_exec_prefix, NULL));
-	}
+	xputenv (concat ("GCC_EXEC_PREFIX=", gcc_exec_prefix, NULL));
     }
   else
     {
-      gcc_install_prefix = gcc_exec_prefix;
-
       /* make_relative_prefix requires a program name, but
 	 GCC_EXEC_PREFIX is typically a directory name with a trailing
 	 / (which is ignored by make_relative_prefix), so append a
@@ -4950,6 +4966,8 @@ process_command (unsigned int decoded_options_count,
      is relocated. The toolchain was either relocated using GCC_EXEC_PREFIX
      or an automatically created GCC_EXEC_PREFIX from
      decoded_options[0].arg.  */
+  if (gcc_exec_prefix)
+    gcc_install_prefix = find_install_prefix (gcc_exec_prefix);
 
   /* Do language-specific adjustment/addition of flags.  */
   lang_specific_driver (&decoded_options, &decoded_options_count,
