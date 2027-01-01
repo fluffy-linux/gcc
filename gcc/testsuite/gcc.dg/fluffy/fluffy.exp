@@ -78,10 +78,13 @@ foreach test [lsort [glob -nocomplain $srcdir/$subdir/*.c]] {
 # What the driver says of its directories is directories: a pattern stands
 # for those it matches, and for none if it matches none.  "install:" names
 # the one directory of gcc's own package, for a driver in any package, and
-# for a relocated one.  (What configure was called with, in -v, may hold a
-# pattern.)
+# for a relocated one, whatever that package is called there.  (What
+# configure was called with, in -v, may hold a pattern.)
 global GCC_UNDER_TEST
 set xgcc [file normalize [lindex $GCC_UNDER_TEST 0]]
+set own "$fx/sw/renamed\[1\]/lib/gcc/[exec $xgcc -dumpmachine]/[exec $xgcc -dumpversion]"
+file mkdir $fx/sw/fluffy-test/bin $own/include
+close [open $own/include/stddef.h w]
 foreach {where dir} [list installed /sw relocated $fx/sw] {
     set testname "fluffy driver, $where, names directories and no patterns"
     if ![gcc_parallel_test_run_p fluffy-driver-names-$where] {
@@ -105,7 +108,9 @@ foreach {where dir} [list installed /sw relocated $fx/sw] {
 	fail "$testname (-B's pattern matched nothing)"
     } elseif { [regexp {[^ :=]*\*[^ :]*} $out pattern] } {
 	fail "$testname ($pattern)"
-    } elseif { ![regexp -line {^install: /.*/lib/gcc/} $out] } {
+    } elseif { ![regexp -line {^install: (/.*/lib/gcc/.*)$} $out line install]
+	       || $where eq "relocated"
+		  && [file normalize $install] ne [file normalize $own] } {
 	fail "$testname ([lindex [split $out \n] 0])"
     } else {
 	pass $testname
