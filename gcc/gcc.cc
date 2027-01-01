@@ -1666,6 +1666,11 @@ static const char *gcc_libexec_prefix;
 #define MD_STARTFILE_PREFIX_1 ""
 #endif
 
+/* Fluffy: the directory of gcc's own package that standard_exec_prefix, a
+   pattern for every package's, finds among others.  Relocated with
+   gcc_exec_prefix.  */
+static const char *gcc_install_prefix = STANDARD_INSTALL_PREFIX;
+
 /* These directories are locations set at configure-time based on the
    --prefix option provided to configure.  Their initializers are
    defined in Makefile.in.  These paths are not *directly* used when
@@ -3191,8 +3196,9 @@ add_prefix_1 (struct path_prefix *pprefix, const char *prefix,
 
 /* Fluffy: a whole '*' path component in PREFIX stands for every directory
    it matches, in byte order, as glob's GLOB_PATHS expands it for execvp and
-   the dynamic loader.  Any other prefix, even an empty one, is upstream's:
-   GLOB_PATHS would read "" as "." and split at ':'.  */
+   the dynamic loader, and so for none if it matches none.  Any other prefix,
+   even an empty one, is upstream's: GLOB_PATHS would read "" as "." and split
+   at ':'.  */
 
 static void
 add_prefix (struct path_prefix *pprefix, const char *prefix,
@@ -3202,17 +3208,16 @@ add_prefix (struct path_prefix *pprefix, const char *prefix,
   char *path = update_path (prefix, component);
   glob_t gbuf;
 
-  if (strchr (path, '*') != NULL
-      && glob (path, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) == 0)
+  if (strchr (path, '*') == NULL)
+    add_prefix_1 (pprefix, path, NULL, priority, require_machine_suffix,
+		  os_multilib);
+  else if (glob (path, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) == 0)
     {
       for (size_t gi = 0; gi < gbuf.gl_pathc; gi++)
 	add_prefix_1 (pprefix, gbuf.gl_pathv[gi], NULL, priority,
 		      require_machine_suffix, os_multilib);
       globfree (&gbuf);
     }
-  else
-    add_prefix_1 (pprefix, path, NULL, priority, require_machine_suffix,
-		  os_multilib);
   free (path);
 }
 
@@ -4912,10 +4917,17 @@ process_command (unsigned int decoded_options_count,
 						    standard_libexec_prefix);
 	}
       if (gcc_exec_prefix)
-	xputenv (concat ("GCC_EXEC_PREFIX=", gcc_exec_prefix, NULL));
+	{
+	  const char *install = get_relative_prefix (self, md_exec_prefix,
+						     gcc_install_prefix);
+	  gcc_install_prefix = install ? install : gcc_exec_prefix;
+	  xputenv (concat ("GCC_EXEC_PREFIX=", gcc_exec_prefix, NULL));
+	}
     }
   else
     {
+      gcc_install_prefix = gcc_exec_prefix;
+
       /* make_relative_prefix requires a program name, but
 	 GCC_EXEC_PREFIX is typically a directory name with a trailing
 	 / (which is ignored by make_relative_prefix), so append a
@@ -8587,8 +8599,7 @@ driver::set_up_specs () const
   spec_machine_suffix = just_machine_suffix;
 #endif
 
-  const char *exec_prefix
-    = gcc_exec_prefix ? gcc_exec_prefix : standard_exec_prefix;
+  const char *exec_prefix = gcc_install_prefix;
   /* We need to check standard_exec_prefix/spec_machine_suffix/specs
      for any override of as, ld and libraries.  */
   specs_file = (char *) alloca (
@@ -8776,7 +8787,7 @@ driver::set_up_specs () const
 
   /* If we have a GCC_EXEC_PREFIX envvar, modify it for cpp's sake.  */
   if (gcc_exec_prefix)
-    gcc_exec_prefix = concat (gcc_exec_prefix, spec_host_machine,
+    gcc_exec_prefix = concat (gcc_install_prefix, spec_host_machine,
 			      dir_separator_str, spec_version,
 			      accel_dir_suffix, dir_separator_str, NULL);
 
@@ -8878,7 +8889,7 @@ driver::maybe_print_and_exit () const
   if (print_search_dirs)
     {
       printf (_("install: %s%s\n"),
-	      gcc_exec_prefix ? gcc_exec_prefix : standard_exec_prefix,
+	      gcc_exec_prefix ? gcc_exec_prefix : gcc_install_prefix,
 	      gcc_exec_prefix ? "" : machine_suffix);
       printf (_("programs: %s\n"),
 	      build_search_list (&exec_prefixes, "", false, false));
@@ -11509,6 +11520,7 @@ driver::finalize ()
   just_machine_suffix = 0;
   gcc_exec_prefix = 0;
   gcc_libexec_prefix = 0;
+  gcc_install_prefix = STANDARD_INSTALL_PREFIX;
   set_static_spec_shared (&md_exec_prefix, MD_EXEC_PREFIX);
   set_static_spec_shared (&md_startfile_prefix, MD_STARTFILE_PREFIX);
   set_static_spec_shared (&md_startfile_prefix_1, MD_STARTFILE_PREFIX_1);

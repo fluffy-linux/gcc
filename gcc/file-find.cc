@@ -141,17 +141,19 @@ do_add_prefix_1 (struct path_prefix *pprefix, const char *prefix, bool first)
 
 /* Fluffy: a whole '*' path component in PREFIX stands for every directory
    it matches, in byte order, as glob's GLOB_PATHS expands it for execvp and
-   the dynamic loader.  Any other prefix, even an empty one, is upstream's:
-   GLOB_PATHS would read "" as "." and split at ':'.  Matches added at the
-   beginning are added last first, to keep them in order.  */
+   the dynamic loader, and so for none if it matches none.  Any other prefix,
+   even an empty one, is upstream's: GLOB_PATHS would read "" as "." and split
+   at ':'.  Matches added at the beginning are added last first, to keep them
+   in order.  */
 
 void
 do_add_prefix (struct path_prefix *pprefix, const char *prefix, bool first)
 {
   glob_t gbuf;
 
-  if (strchr (prefix, '*') != NULL
-      && glob (prefix, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) == 0)
+  if (strchr (prefix, '*') == NULL)
+    do_add_prefix_1 (pprefix, prefix, first);
+  else if (glob (prefix, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) == 0)
     {
       for (size_t gi = 0; gi < gbuf.gl_pathc; gi++)
 	do_add_prefix_1 (pprefix,
@@ -159,8 +161,6 @@ do_add_prefix (struct path_prefix *pprefix, const char *prefix, bool first)
 			 first);
       globfree (&gbuf);
     }
-  else
-    do_add_prefix_1 (pprefix, prefix, first);
 }
 
 /* Add an entry for PREFIX at the end of prefix list PREFIX.  */
