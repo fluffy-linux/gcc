@@ -512,19 +512,27 @@ add_path_1 (char *path, incpath_kind chain, int cxx_aware,
 /* Fluffy: a whole '*' path component in PATH stands for every directory it
    matches, in byte order, as glob's GLOB_PATHS expands it for execvp and
    the dynamic loader.  Any other path, even an empty one, is upstream's:
-   GLOB_PATHS would read "" as "." and split at ':'.  A user's "=" or
-   "$SYSROOT" path is expanded in add_sysroot_to_chain, once the sysroot is
-   known.  */
+   GLOB_PATHS would read "" as "." and split at ':'.  One that matches none
+   is none, but a user's is kept, for -Wmissing-include-dirs.  A user's "="
+   or "$SYSROOT" path is expanded in add_sysroot_to_chain, once the sysroot
+   is known.  */
 void
 add_path (char *path, incpath_kind chain, int cxx_aware, bool user_supplied_p)
 {
   glob_t gbuf;
 
   if ((user_supplied_p && (path[0] == '=' || startswith (path, "$SYSROOT")))
-      || strchr (path, '*') == NULL
-      || glob (path, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) != 0)
+      || strchr (path, '*') == NULL)
     {
       add_path_1 (path, chain, cxx_aware, user_supplied_p);
+      return;
+    }
+  if (glob (path, GLOB_PATHS | GLOB_NOMAGIC, NULL, &gbuf) != 0)
+    {
+      if (user_supplied_p)
+	add_path_1 (path, chain, cxx_aware, user_supplied_p);
+      else
+	free (path);
       return;
     }
   for (size_t gi = 0; gi < gbuf.gl_pathc; gi++)

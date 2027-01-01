@@ -75,6 +75,58 @@ foreach test [lsort [glob -nocomplain $srcdir/$subdir/*.c]] {
     dg-runtest [list $test] "" $flags
 }
 
+# What the driver says of its directories is directories: a pattern stands
+# for those it matches, and for none if it matches none.  "install:" names
+# the one directory of gcc's own package, for a driver in any package, and
+# for a relocated one.  (What configure was called with, in -v, may hold a
+# pattern.)
+global GCC_UNDER_TEST
+set xgcc [file normalize [lindex $GCC_UNDER_TEST 0]]
+foreach {where dir} [list installed /sw relocated $fx/sw] {
+    set testname "fluffy driver, $where, names directories and no patterns"
+    if ![gcc_parallel_test_run_p fluffy-driver-names-$where] {
+	# Another runtest runs it.
+	continue
+    }
+    set run [list exec env -u GCC_EXEC_PREFIX bash -c \
+		 {self=$1; shift; exec -a "$self" "$0" "$@"} \
+		 $xgcc $dir/fluffy-test/bin/gcc]
+    if { [catch {
+	set out [eval $run [list "-B$fx/wild/*/include/" "-B$fx/*/none/"] \
+		     -print-search-dirs]
+	append out \n [eval $run {-### -fno-use-linker-plugin} \
+			    $srcdir/$subdir/include-wild.c 2>@1]
+    } out] } {
+	fail "$testname (exec: $out)"
+	continue
+    }
+    regsub -line {^Configured with: .*$} $out "" out
+    if { [string first "$fx/wild/pkg\[1\]/include/" $out] == -1 } {
+	fail "$testname (-B's pattern matched nothing)"
+    } elseif { [regexp {[^ :=]*\*[^ :]*} $out pattern] } {
+	fail "$testname ($pattern)"
+    } elseif { ![regexp -line {^install: /.*/lib/gcc/} $out] } {
+	fail "$testname ([lindex [split $out \n] 0])"
+    } else {
+	pass $testname
+    }
+}
+
+# Nor does cc1 name a pattern of its own, relocated below one that matches
+# nothing.
+set testname "fluffy cc1 names directories and no patterns"
+if [gcc_parallel_test_run_p fluffy-cc1-names] {
+    close [open [file join $fx empty.c] w]
+    if { [catch {eval [list exec env "GCC_EXEC_PREFIX=$fx/*/none/lib/gcc/"] \
+		     $GCC_UNDER_TEST [list -v -E $fx/empty.c 2>@1]} out] } {
+	fail "$testname (exec: $out)"
+    } elseif { [regexp -line {^ignoring .*\*.*$} $out line] } {
+	fail "$testname ($line)"
+    } else {
+	pass $testname
+    }
+}
+
 file delete -force $fx
 
 # The driver, run by a bare name that execvp found through a PATH element
@@ -83,8 +135,6 @@ file delete -force $fx
 # the driver's, not a relative one.  GCC_EXEC_PREFIX would bypass this.
 # In a parallel "make check" every runtest reads this file, so only the
 # one that gcc_parallel_test_run_p picks runs the test.
-global GCC_UNDER_TEST
-set xgcc [file normalize [lindex $GCC_UNDER_TEST 0]]
 set xdir [file dirname $xgcc]
 set testname "fluffy driver finds itself through a PATH element with '*'"
 if ![gcc_parallel_test_run_p fluffy-driver-path] {
