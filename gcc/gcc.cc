@@ -1649,8 +1649,9 @@ static const char *gcc_libexec_prefix;
 #define STANDARD_STARTFILE_PREFIX_2 "/usr/lib/"
 #endif
 
-#ifdef CROSS_DIRECTORY_STRUCTURE  /* Don't use these prefixes for a cross compiler.  */
-#undef MD_EXEC_PREFIX
+#ifdef CROSS_DIRECTORY_STRUCTURE  /* Don't use these prefixes for a cross compiler.  (It keeps
+				   MD_EXEC_PREFIX, which it doesn't search, to know
+				   a driver in any package.)  */
 #undef MD_STARTFILE_PREFIX
 #undef MD_STARTFILE_PREFIX_1
 #endif
